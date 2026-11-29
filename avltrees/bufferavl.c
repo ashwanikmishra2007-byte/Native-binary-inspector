@@ -9,6 +9,9 @@ Buffernode *create(Bufferentry *entry)
 
     Buffernode *node = malloc(sizeof(Buffernode));
 
+    if (node == NULL)
+        return NULL;
+
     node->offset = entry->offset;
     node->left = NULL;
     node->right = NULL;
@@ -49,8 +52,8 @@ Buffernode *leftrotate(Buffernode *node)
     y->left = node;
     node->right = n;
 
-    y->height = maxh(getheight(y->left), getheight(y->right));
     node->height = maxh(getheight(node->left), getheight(node->right)) + 1;
+    y->height = maxh(getheight(y->left), getheight(y->right)) + 1;
     return y;
 }
 
@@ -61,9 +64,8 @@ Buffernode *rightrotate(Buffernode *node)
 
     y->right = node;
     node->left = n;
-
-    y->height = maxh(getheight(y->left), getheight(y->right)) + 1;
     node->height = maxh(getheight(node->left), getheight(node->right)) + 1;
+    y->height = maxh(getheight(y->left), getheight(y->right)) + 1;
     return y;
 }
 
@@ -71,59 +73,143 @@ int cmpoffset(Bufferentry *first, Bufferentry *second)
 {
     if (first->offset < second->offset)
     {
-        return 1;
+        return -1;
     }
     else if (first->offset > second->offset)
     {
-        return -1;
+        return 1;
     }
     return 0;
 }
 
-Buffernode *insert(Buffernode *node, Bufferentry *entry)
+Buffernode *insert(Buffernode *node, Bufferentry *entry, AVLstatus *status)
 {
-    if (entry == NULL || entry->offset < 0)
+    if (status == NULL)
         return node;
 
+    if (entry == NULL)
+    {
+        *status = AVL_INVALID_ARGUMENT;
+        return node;
+    }
+
     if (node == NULL)
-        return createfile(entry);
+    {
+        Buffernode *newnode = create(entry);
+
+        if (newnode == NULL)
+        {
+            *status = AVL_OUT_OF_MEMORY;
+            return NULL;
+        }
+
+        *status = AVL_SUCCESS;
+        return newnode;
+    }
 
     int cmp = cmpoffset(node->entry, entry);
 
     if (cmp < 0)
     {
-        node->left = insert(node->left, entry);
+        node->right = insert(node->right, entry, status);
     }
     else if (cmp > 0)
     {
-        node->right = insert(node->right, entry);
+        node->left = insert(node->left, entry, status);
     }
     else
     {
+        *status = AVL_DUPLICATE;
         return node;
     }
-    node->height = 1 + maxh(
-                               get_height(node->left),
-                               get_height(node->right));
+
+    if (*status != AVL_SUCCESS)
+        return node;
+
+    node->height = 1 + maxh(getheight(node->left), getheight(node->right));
 
     int bf = getbf(node);
-    //LL case
-    if (bf > 1 && cmpnode(node->entry, entry)<0){
+
+    // LL
+    if (bf > 1 && cmpoffset(entry, node->left->entry) < 0)
+        return rightrotate(node);
+
+    // RR
+    if (bf < -1 && cmpoffset(entry, node->right->entry) > 0)
+        return leftrotate(node);
+
+    // LR
+    if (bf > 1 && cmpoffset(entry, node->left->entry) > 0)
+    {
+        node->left = leftrotate(node->left);
         return rightrotate(node);
     }
-    //RR case 
-    if(bf<-1 && cmpnode(node->entry, entry)>0){
+
+    // RL
+    if (bf < -1 && cmpoffset(entry, node->right->entry) < 0)
+    {
+        node->right = rightrotate(node->right);
         return leftrotate(node);
     }
-    //LR case
-    if(bf<-1 && cmpnode(node->entry, entry)>0){
-        node->left= leftrotate(node->left);
-        return rightrotate(node);
-    }
-    //RL case
-    if(bf>1 && cmpnode(node->entry, entry)>0){
-        node->right= rightrotate(node->left);
-        return leftrotate(node);
-    }
+
     return node;
+}
+
+AVLstatus buffer_insert(Buffernode **root, Bufferentry*entry)
+{
+    if (root == NULL)
+        return AVL_INVALID_ARGUMENT;
+
+    AVLstatus status = AVL_SUCCESS;
+
+    Fileavlnode *newroot = insert(*root, entry, &status);
+
+    if (status == AVL_SUCCESS)
+        *root = newroot;
+
+    return status;
+}
+
+Bufferentry*buffer_search(Buffernode*node, ULONGLONG offset){
+    if(node==NULL){
+        return NULL;
+    }
+
+    if(node->entry->offset<offset){
+        return buffer_search(node->right, offset);
+    }
+    if(node->entry->offset==offset){
+        return node->entry;
+    }
+    return buffer_search(node->left, offset);
+}
+
+Buffernode *buffer_predecessor(Buffernode *root, ULONGLONG offset)
+{
+    if (root == NULL)
+        return NULL;
+
+    if (root->offset >= offset)
+        return buffer_predecessor(root->left, offset);
+
+    Buffernode *candidate = buffer_predecessor(root->right, offset);
+
+    if (candidate != NULL)
+        return candidate;
+
+    return root;
+}
+
+Buffernode *buffer_successor(Buffernode*root, ULONGLONG offset){
+    if(root==NULL){
+        return NULL;
+    }
+    if(root->offset<=offset){
+        return buffer_successor(root->right, offset);
+    }
+    Buffernode*candidate=buffer_successor(root->left, offset);
+    if(candidate!=NULL){
+        return candidate;
+    }
+    return root;
 }

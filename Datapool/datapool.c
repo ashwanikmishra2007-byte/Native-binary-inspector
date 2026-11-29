@@ -12,7 +12,7 @@ Datapool *datapool_init()
     pool->total_buffers = 0;
     pool->total_files = 0;
 
-    pool->files = NULL;
+    pool->filenode = NULL;
 
     if (!InitializeCriticalSectionEx(&pool->lock, 0, 0)) /*This specifies the spin count.
 A thread attempting to acquire a critical section may briefly spin (repeatedly check whether the lock is available) before waiting.
@@ -33,8 +33,59 @@ static BOOL same_file(const FileIdentity *a, const FileIdentity *b)
            memcmp(&a->file_id, &b->file_id, sizeof(FILE_ID_128)) == 0;
 }
 
+void buffer_find_neighbors(
+    Buffernode *root,
+    ULONGLONG offset,
+    Buffernode **predecessor,
+    Buffernode **successor)
+{
+    if (predecessor == NULL || successor == NULL)
+        return;
+    *predecessor = NULL;
+    *successor = NULL;
+
+    while (root != NULL)
+    {
+        if (root->offset < offset)
+        {
+            *predecessor = root;
+            root = root->right;
+        }
+        else
+        {
+            *successor = root;
+            root = root->left;
+        }
+    }
+}
+
+BOOL overlapcheck(Buffernode *root, ULONGLONG offset, ULONGLONG end)
+{
+    Buffernode *predecessor;
+    Buffernode *successor;
+
+    buffer_find_neighbors(root, offset, &predecessor, &successor);
+
+    if (predecessor != NULL)
+    {
+        ULONGLONG predecessor_end =
+            predecessor->offset + predecessor->entry->data_size;
+
+        if (predecessor_end > offset)
+            return TRUE;
+    }
+
+    if (successor != NULL && successor->offset < end)
+        return TRUE;
+
+    return FALSE;
+}
+
 Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGLONG offset, unsigned char *buffer, size_t data_size)
 {
+    if (data_size == 0)
+        return DATAPOOL_INVALID_RANGE;
+
     if (pool == NULL || identity == NULL || buffer == NULL)
         return DATAPOOL_ERROR;
 
@@ -55,41 +106,30 @@ Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGL
     new_buffer->data_size = data_size;
     new_buffer->buffer = buffer;
     new_buffer->reference_count = 0;
-    new_buffer->next = NULL;
 
-    EnterCriticalSection(&pool->lock);
+    EnterCriticalSectionEx(&pool->lock);
 
-    FileEntry *file = pool->files;
+    FileEntry *file = NULL;
 
-    while (file != NULL)
+    Fileavlnode *filenode = file_search(pool->filenode, identity);
+
+    if (filenode != NULL)
     {
-        if (same_file(&file->identity, identity))
-        {
-            break;
-        }
-        file = file->next;
+        file = filenode->entry;
     }
 
     if (file != NULL)
     {
-        Bufferentry *current = file->buffers;
-        while (current != NULL)
+        if (overlapcheck(file->buffers, offset, end))
         {
-            ULONGLONG current_end =
-                current->offset + (ULONGLONG)current->data_size;
-
-            if (offset < current_end && current->offset < end)
-            {
-                LeaveCriticalSection(&pool->lock);
-                free(new_buffer);
-                return DATAPOOL_OVERLAP;
-            }
-
-            current = current->next;
+            LeaveCriticalSection(&pool->lock);
+            free(new_buffer);
+            return DATAPOOL_OVERLAP;
         }
     }
 
-    if(file==NULL){
+    if (file == NULL)
+    {
         file = malloc(sizeof(FileEntry));
 
         if (file == NULL)
@@ -104,16 +144,50 @@ Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGL
         file->total_memory = 0;
         file->buffers = NULL;
 
-        file->next = pool->files;
-        pool->files = file;
+        AVLstatus status = insertnode(&pool->filenode, file);
+        if (status != AVL_SUCCESS)
+        {
+            free(file);
+            LeaveCriticalSection(&pool->lock);
+            free(new_buffer);
 
+            if (status == AVL_OUT_OF_MEMORY)
+                return DATAPOOL_OUT_OF_MEMORY;
+
+            return DATAPOOL_ERROR;
+        }
         pool->total_files++;
     }
 
-    new_buffer->next=file->buffers;
-    file->buffers=new_buffer;
+    if (pool->total_memory > SIZE_MAX - data_size ||
+        file->total_memory > SIZE_MAX - data_size ||
+        pool->total_buffers == SIZE_MAX ||
+        file->buffer_count == SIZE_MAX)
+    {
+        LeaveCriticalSection(&pool->lock);
+        free(new_buffer);
+        return DATAPOOL_INVALID_RANGE;
+    }
+
+    AVLstatus status = buffer_insert(&file->buffers, new_buffer);
+
+    if (status != AVL_SUCCESS)
+    {
+        LeaveCriticalSection(&pool->lock);
+        free(new_buffer);
+
+        if (status == AVL_OUT_OF_MEMORY)
+            return DATAPOOL_OUT_OF_MEMORY;
+
+        if (status == AVL_DUPLICATE)
+            return DATAPOOL_OVERLAP;
+
+        return DATAPOOL_ERROR;
+    }
+
     file->buffer_count++;
     file->total_memory += data_size;
+
     pool->total_buffers++;
     pool->total_memory += data_size;
 
@@ -121,4 +195,3 @@ Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGL
 
     return DATAPOOL_SUCCESS;
 }
-

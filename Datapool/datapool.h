@@ -5,16 +5,44 @@
 #include <stdlib.h>
 #include "fileidentity.h"
 #include "fileavl.h"
+#include "bufferavl.h"
 
 typedef struct Bufferentry Bufferentry;
 typedef struct FileEntry FileEntry;
 
-typedef struct 
+typedef struct
 {
-    const unsigned char *data;
-    size_t size;
+    FileIdentity *identity;
+    ULONGLONG offset;
+    size_t requested_size;
+} AcquisitionRequest;
+
+typedef struct
+{
     Bufferentry *entry;
-} Dataview;
+    size_t buffer_offset;
+    size_t data_size;
+    struct AcquiredSegment *next;
+} AcquiredSegment;
+
+typedef struct
+{
+    AcquiredSegment *segments;
+    size_t segment_count;
+    size_t total_size;
+} AcquisitionResult;
+
+typedef enum
+{
+    ACQUISITION_SUCCESS,
+    ACQUISITION_PARTIAL,
+    ACQUISITION_NOT_AVAILABLE,
+    ACQUISITION_INVALID_ARGUMENT,
+    ACQUISITION_OUT_OF_MEMORY,
+    ACQUISITION_ERROR
+
+} AcquisitionStatus;
+
 
 typedef struct
 {
@@ -22,8 +50,6 @@ typedef struct
     size_t data_size;
     unsigned char *buffer;
     LONG reference_count;
-    struct Bufferentry *next; // Allows us to connect multiple buffers belonging to the same file.
-
 } Bufferentry;
 
 typedef struct
@@ -31,13 +57,12 @@ typedef struct
     size_t total_memory;
     size_t total_buffers;
     size_t total_files;
-    FileEntry *files;
-
+    //FileEntry *files;
+    Fileavlnode *filenode; 
     CRITICAL_SECTION lock; // Without synchronization, they could modify the same linked list simultaneously, corrupting its structure or accounting.
 
     // the critical section protects these operations.
     BOOL initialized;
-    Fileavlnode*filenode;
 
 } Datapool;
 
@@ -46,9 +71,8 @@ typedef struct
     FileIdentity *identity;
     size_t buffer_count;
     size_t total_memory;
-    Bufferentry *buffers;
-    FileEntry *next;
-
+    //Bufferentry *buffers;
+    Buffernode*buffers;
 } FileEntry;
 
 typedef enum
@@ -67,6 +91,10 @@ typedef enum
 
 Datapool *datapool_init();
 Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGLONG offset, unsigned char *buffer, size_t data_size);
-Datapoolstatus datapool_acquire(Datapool*pool, const FileIdentity*identity, ULONGLONG offset, Dataview*view);
+BOOL overlapcheck(Buffernode*root, ULONGLONG offset, ULONGLONG end);
+void buffer_find_neighbours( Buffernode *root,
+    ULONGLONG offset,
+    Buffernode **predecessor,
+    Buffernode **successor);
 
 #endif
