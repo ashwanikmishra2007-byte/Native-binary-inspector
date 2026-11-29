@@ -79,13 +79,13 @@ Fileavlnode *rightrotate(Fileavlnode *filenode)
     filenode->left = n;
 
     filenode->height = maxh(
-                           get_height(filenode->left),
-                           get_height(filenode->right)) +
+                           getheight(filenode->left),
+                           getheight(filenode->right)) +
                        1;
 
     y->height = maxh(
-                    get_height(y->left),
-                    get_height(y->right)) +
+                    getheight(y->left),
+                    getheight(y->right)) +
                 1;
 
     return y;
@@ -100,46 +100,65 @@ Fileavlnode *leftrotate(Fileavlnode *filenode)
     filenode->right = n;
 
     filenode->height = maxh(
-                           get_height(filenode->left),
-                           get_height(filenode->right)) +
+                           getheight(filenode->left),
+                           getheight(filenode->right)) +
                        1;
 
     y->height = maxh(
-                    get_height(y->left),
-                    get_height(y->right)) +
+                    getheight(y->left),
+                    getheight(y->right)) +
                 1;
 
     return y;
 }
 
-Fileavlnode *insertnode(Fileavlnode *filenode, FileEntry *entry)
+static Fileavlnode *insert(Fileavlnode *filenode, FileEntry *entry, AVLstatus *status)
 {
     if (entry == NULL || entry->identity == NULL)
+    {
+        *status = AVL_INVALID_ARGUMENT;
         return filenode;
+    }
 
     if (filenode == NULL)
-        return createfile(entry);
+    {
+        Fileavlnode *newnode = createfile(entry);
 
-    int cmp = cmpnode(
-        entry->identity,
-        filenode->identity);
+        if (newnode == NULL)
+        {
+            *status = AVL_OUT_OF_MEMORY;
+            return NULL;
+        }
+
+        *status = AVL_SUCCESS;
+        return newnode;
+    }
+
+    int cmp = cmpnode(entry->identity, filenode->identity);
 
     if (cmp < 0)
     {
-        filenode->left = insertnode(filenode->left, entry);
+        filenode->left = insert(filenode->left, entry, status);
+
+        if (*status != AVL_SUCCESS)
+            return filenode;
     }
     else if (cmp > 0)
     {
-        filenode->right = insertnode(filenode->right, entry);
+        filenode->right = insert(filenode->right, entry, status);
+
+        if (*status != AVL_SUCCESS)
+            return filenode;
     }
     else
     {
+        *status = AVL_DUPLICATE;
         return filenode;
     }
 
     filenode->height = 1 + maxh(
-                               get_height(filenode->left),
-                               get_height(filenode->right));
+                               getheight(filenode->left),
+                               getheight(filenode->right));
     int bf = getbf(filenode);
 
     // LL case
@@ -171,5 +190,41 @@ Fileavlnode *insertnode(Fileavlnode *filenode, FileEntry *entry)
         filenode->right = rightrotate(filenode->right);
         return leftrotate(filenode);
     }
+
     return filenode;
+}
+
+AVLstatus insertnode(Fileavlnode **root, FileEntry *entry)
+{
+    if (root == NULL || entry == NULL || entry->identity == NULL)
+        return AVL_INVALID_ARGUMENT;
+
+    AVLstatus status = AVL_SUCCESS;
+
+    Fileavlnode *newroot = insert(*root, entry, &status);
+
+    if (status == AVL_SUCCESS)
+        *root = newroot;
+
+    return status;
+}
+
+FileEntry *file_search(Fileavlnode *root, FileIdentity *identity)
+{
+    if (root == NULL || identity == NULL)
+    {
+        return NULL;
+    }
+    Fileavlnode *current = root;
+    int cmp = cmpnode(root->identity, identity);
+
+    if (cmp == 0)
+    {
+        return current->entry;
+    }
+    if (cmp > 0)
+    {
+        return file_search(current->left, identity);
+    }
+    return file_search(current->right, identity);
 }
