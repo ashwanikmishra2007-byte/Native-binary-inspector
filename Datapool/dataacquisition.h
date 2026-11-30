@@ -1,6 +1,8 @@
 #pragma once
 
 #include "datapool.h"
+#include <stdint.h>
+#include ""
 
 typedef struct
 {
@@ -9,12 +11,15 @@ typedef struct
     size_t requested_size;
 } AcquisitionRequest;
 
-typedef struct
+
+
+typedef struct 
 {
     Bufferentry *entry;
     size_t buffer_offset;
     size_t data_size;
-    struct AcquiredSegment *next;
+
+    AcquiredSegment *next;
 } AcquiredSegment;
 
 typedef struct
@@ -24,3 +29,22 @@ typedef struct
     size_t total_size;
 } AcquisitionResult;
 
+typedef enum
+{
+    ACQUISITION_SUCCESS,
+    ACQUISITION_PARTIAL,
+    ACQUISITION_NOT_AVAILABLE,
+    ACQUISITION_INVALID_ARGUMENT,
+    ACQUISITION_OUT_OF_MEMORY,
+    ACQUISITION_ERROR,
+    ACQUISITION_INVALID_RANGE
+
+} AcquisitionStatus;
+
+AcquisitionStatus find_range(Datapool *pool, const AcquisitionRequest *request, AcquisitionResult *result);
+
+AcquisitionStatus acquire_data(Datapool *pool,
+                                FileIdentity *identity,
+                                ULONGLONG offset,
+                                size_t requested_size,
+                                AcquisitionResult*result);
