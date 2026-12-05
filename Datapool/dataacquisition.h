@@ -2,7 +2,7 @@
 
 #include "datapool.h"
 #include <stdint.h>
-#include ""
+#include "threadmutex.h"
 
 typedef struct
 {
@@ -10,8 +10,6 @@ typedef struct
     ULONGLONG offset;
     size_t requested_size;
 } AcquisitionRequest;
-
-
 
 typedef struct 
 {
@@ -48,3 +46,7 @@ AcquisitionStatus acquire_data(Datapool *pool,
                                 ULONGLONG offset,
                                 size_t requested_size,
                                 AcquisitionResult*result);
+
+static void release_locked_segments(AcquiredSegment *segments);
+
+static AcquisitionStatus release_acquired_segments(AcquiredSegment *segments);

@@ -6,6 +6,7 @@
 #include "fileidentity.h"
 #include "fileavl.h"
 #include "bufferavl.h"
+#include "threadmutex.h"
 
 typedef struct Bufferentry Bufferentry;
 typedef struct FileEntry FileEntry;
@@ -59,11 +60,9 @@ typedef struct
     size_t total_files;
     //FileEntry *files;
     Fileavlnode *filenode; 
-    CRITICAL_SECTION lock; // Without synchronization, they could modify the same linked list simultaneously, corrupting its structure or accounting.
+    Threadmutex*lock; // Without synchronization, they could modify the same linked list simultaneously, corrupting its structure or accounting.
 
     // the critical section protects these operations.
-    BOOL initialized;
-
 } Datapool;
 
 typedef struct
