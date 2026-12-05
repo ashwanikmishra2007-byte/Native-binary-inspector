@@ -14,15 +14,7 @@ Datapool *datapool_init()
 
     pool->filenode = NULL;
 
-    if (!InitializeCriticalSectionEx(&pool->lock, 0, 0)) /*This specifies the spin count.
-A thread attempting to acquire a critical section may briefly spin (repeatedly check whether the lock is available) before waiting.
-third argument This specifies initialization flags.
-Zero means we use the default initialization behavior.*/
-    {
-        free(pool);
-        return NULL;
-    }
-    pool->initialized = TRUE;
+    pool->lock=create_mutex();
 
     return pool;
 }
@@ -89,7 +81,7 @@ Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGL
     if (pool == NULL || identity == NULL || buffer == NULL)
         return DATAPOOL_ERROR;
 
-    if (!pool->initialized)
+    if (!pool->lock->initialise)
         return DATAPOOL_ERROR;
 
     if ((ULONGLONG)data_size > (~(ULONGLONG)0 - offset)) // This line is checking for unsigned integer overflow when calculating the ending offset of a buffer.
@@ -107,7 +99,7 @@ Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGL
     new_buffer->buffer = buffer;
     new_buffer->reference_count = 0;
 
-    EnterCriticalSectionEx(&pool->lock);
+    lockmutex(pool->lock);
 
     FileEntry *file = NULL;
 
@@ -134,7 +126,7 @@ Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGL
 
         if (file == NULL)
         {
-            LeaveCriticalSection(&pool->lock);
+            unlockmutex(pool->lock);
             free(new_buffer);
             return DATAPOOL_OUT_OF_MEMORY;
         }
@@ -148,7 +140,7 @@ Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGL
         if (status != AVL_SUCCESS)
         {
             free(file);
-            LeaveCriticalSection(&pool->lock);
+            unlockmutex(&pool->lock);
             free(new_buffer);
 
             if (status == AVL_OUT_OF_MEMORY)
@@ -164,7 +156,7 @@ Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGL
         pool->total_buffers == SIZE_MAX ||
         file->buffer_count == SIZE_MAX)
     {
-        LeaveCriticalSection(&pool->lock);
+        unlockmutex(pool->lock);
         free(new_buffer);
         return DATAPOOL_INVALID_RANGE;
     }
@@ -173,7 +165,7 @@ Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGL
 
     if (status != AVL_SUCCESS)
     {
-        LeaveCriticalSection(&pool->lock);
+        LeaveCriticalSection(pool->lock);
         free(new_buffer);
 
         if (status == AVL_OUT_OF_MEMORY)
@@ -191,7 +183,7 @@ Datapoolstatus datapool_add(Datapool *pool, const FileIdentity *identity, ULONGL
     pool->total_buffers++;
     pool->total_memory += data_size;
 
-    LeaveCriticalSection(&pool->lock);
+    unloackmutex(pool->lock);
 
     return DATAPOOL_SUCCESS;
 }
