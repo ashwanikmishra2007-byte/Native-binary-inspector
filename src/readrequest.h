@@ -5,6 +5,15 @@
 #include <windows.h>
 #include "filereader.h"
 
+typedef enum
+{
+    REQUEST_CREATED,
+    REQUEST_PENDING,
+    REQUEST_COMPLETED,
+    REQUEST_ERROR
+} Resultstatus;
+
+
 typedef struct
 {
     OVERLAPPED overlapped;     // Windows uses this to track an asynchronous I/O operation.
@@ -16,14 +25,6 @@ typedef struct
     DWORD error_code;
     Resultstatus status;       // The status of this particular read.
 } Readrequest;
-
-typedef enum
-{
-    REQUEST_CREATED,
-    REQUEST_PENDING,
-    REQUEST_COMPLETED,
-    REQUEST_ERROR
-} Resultstatus;
 
 Readrequest *create_read_request(Binstorage *store, ULONGLONG offset, size_t buffer_size, DWORD requested_bytes);
 void destroy_read_request(Readrequest *request);

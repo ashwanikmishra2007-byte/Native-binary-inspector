@@ -49,4 +49,4 @@ AcquisitionStatus acquire_data(Datapool *pool,
 
 static void release_locked_segments(AcquiredSegment *segments);
 
-static AcquisitionStatus release_acquired_segments(AcquiredSegment *segments);
+AcquisitionStatus release_acquired_segments(Datapool *pool, AcquiredSegment *segments);
