@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include "iocp.h"
 #include "datapool.h"
+#include "filereader.h"
 
 typedef struct
 {

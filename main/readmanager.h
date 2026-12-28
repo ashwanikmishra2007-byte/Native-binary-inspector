@@ -10,7 +10,7 @@ typedef struct {
     Datapool*pool;
     IOCPinfo*info;
     ThreadPool*threadpool;
-    IOCPWorkerContext*worker_context;
+    IOCPWorkerContext**worker_context;
     Filecontext*context;
     bool accepting_requests;
     bool workers_started;

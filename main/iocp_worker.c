@@ -15,6 +15,9 @@ unsigned _stdcall iocp_worker(void *argument)
         return 1;
     }
 
+    IOCPinfo *iocp = context->iocp;
+    Datapool *pool = context->pool;
+
     IOCPCompletion completion;
 
     while (true)
